@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>우리 학교 3D 길찾기</title>
+  <style>
+    body { margin: 0; overflow: hidden; font-family: 'Malgun Gothic', sans-serif; }
+    #nav-panel {
+      position: absolute; top: 16px; left: 16px;
+      background: rgba(15, 23, 42, 0.88); color: white;
+      padding: 16px; border-radius: 12px;
+      width: 265px; z-index: 10;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.35);
+      backdrop-filter: blur(4px);
+    }
+    #nav-panel h3 { margin: 0 0 10px 0; font-size: 16px; color: #38bdf8; }
+    label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 4px; }
+    select, button {
+      width: 100%; padding: 8px; margin-bottom: 8px;
+      border-radius: 6px; border: none; font-size: 13px;
+      box-sizing: border-box;
+    }
+    select { background: #1e293b; color: white; border: 1px solid #334155; }
+    button {
+      background: #3b82f6; color: white; font-weight: bold; cursor: pointer;
+    }
+    button:hover { background: #2563eb; }
+    #clear-btn { background: #475569; }
+    #coord-box {
+      margin-top: 8px; padding-top: 8px;
+      border-top: 1px solid rgba(255,255,255,0.2);
+      font-size: 12px; color: #cbd5e1;
+    }
+    #copy-btn { background: #334155; margin-top: 5px; font-size: 12px; margin-bottom: 0; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="nav-panel">
+    <h3>🧭 우리 학교 3D 길찾기</h3>
+    
+    <label for="start-select">출발지</label>
+    <select id="start-select">
+      <option value="entrance">중앙현관 (기본 출발지)</option>
+      <option value="current">현재 내 위치에서 출발</option>
+    </select>
+
+    <label for="destination-select">도착지 (총 45곳)</label>
+    <select id="destination-select">
+      <option value="">목적지를 선택하세요</option>
+      <optgroup label="1층 (Y: 4)">
+        <option value="entrance">중앙현관</option>
+        <option value="video_edu">영상활용 교육관</option>
+        <option value="office1_1">1층 교무실 1</option>
+        <option value="office1_2">1층 교무실 2</option>
+        <option value="conference">대회의실</option>
+        <option value="c3_6">3학년 6반</option>
+        <option value="c3_5">3학년 5반</option>
+        <option value="c3_4">3학년 4반</option>
+        <option value="broadcast">방송실</option>
+      </optgroup>
+      <optgroup label="2층 구간 (Y: 34)">
+        <option value="fusion1">융합교과 1실</option>
+        <option value="health">보건실</option>
+        <option value="c3_3">3학년 3반</option>
+        <option value="c3_2">3학년 2반</option>
+        <option value="c3_1">3학년 1반</option>
+        <option value="office3">3학년 교무실</option>
+      </optgroup>
+      <optgroup label="3층 구간 (Y: 62)">
+        <option value="meca">외국어 전용실 (MECA)</option>
+        <option value="admin">행정실</option>
+        <option value="principal">교장실</option>
+        <option value="bio_lab">생물 실험실</option>
+        <option value="library">도서실 (책마루)</option>
+        <option value="c2_6">2학년 6반</option>
+        <option value="c2_5">2학년 5반</option>
+        <option value="math_room">수학 교과교실</option>
+      </optgroup>
+      <optgroup label="4층 구간 (Y: 91)">
+        <option value="fusion2">융합교과 2실</option>
+        <option value="wee_class">Wee-class (꿈키움교실)</option>
+        <option value="c2_4">2학년 4반</option>
+        <option value="c2_3">2학년 3반</option>
+        <option value="c2_2">2학년 2반</option>
+        <option value="c2_1">2학년 1반</option>
+        <option value="office2">2학년 교무실</option>
+      </optgroup>
+      <optgroup label="5층 구간 (Y: 119)">
+        <option value="music">음악실</option>
+        <option value="info_room">정보교육실</option>
+        <option value="physics_lab">물리 실험실</option>
+        <option value="earth_lab">지구과학 실험실</option>
+        <option value="chem_lab">화학 실험실</option>
+        <option value="korean_room">국어 교과교실</option>
+        <option value="c1_6">1학년 6반</option>
+        <option value="c1_5">1학년 5반</option>
+      </optgroup>
+      <optgroup label="6층 구간 (Y: 150)">
+        <option value="career">진로실</option>
+        <option value="art">미술실</option>
+        <option value="c1_4">1학년 4반</option>
+        <option value="c1_3">1학년 3반</option>
+        <option value="c1_2">1학년 2반</option>
+        <option value="c1_1">1학년 1반</option>
+        <option value="office1_grade">1학년 교무실</option>
+      </optgroup>
+    </select>
+
+    <button id="find-btn">경로 안내 시작</button>
+    <button id="clear-btn">경로 지우기</button>
+
+    <div id="coord-box">
+      <div>현재 좌표: <span id="current-pos">0, 0, 0</span></div>
+      <button id="copy-btn">현재 좌표 복사하기</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+    // 1. 무대, 카메라, 렌더러 설정
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 3000);
+    camera.position.set(-37, 16.5, 291);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    // 2. 조명 설정
+    const ambientLight = new THREE.AmbientLight(0xffffff, 1.5);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+    dirLight.position.set(100, 200, 100);
+    scene.add(dirLight);
+
+    // 3. 학교 모델 불러오기
+    let schoolModel = null;
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(dracoLoader);
+
+    loader.load('./school.glb', (gltf) => {
+      schoolModel = gltf.scene;
+      const whiteMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.8,
+        metalness: 0.1
+      });
+      schoolModel.traverse((child) => {
+        if (child.isMesh) child.material = whiteMaterial;
+      });
+      scene.add(schoolModel);
+    });
+
+    // 4. 전체 45개 장소 좌표 데이터
+    const locations = {
+      // Y = 4
+      entrance:      new THREE.Vector3(-37, 4, 291),
+      video_edu:     new THREE.Vector3(89, 4, 241),
+      office1_1:     new THREE.Vector3(1, 4, 502),
+      office1_2:     new THREE.Vector3(322, 4, 535),
+      conference:    new THREE.Vector3(43, 4, 393),
+      c3_6:          new THREE.Vector3(446, 4, 511),
+      c3_5:          new THREE.Vector3(361, 4, 509),
+      c3_4:          new THREE.Vector3(275, 4, 509),
+      broadcast:     new THREE.Vector3(275, 4, 509),
+      // Y = 34
+      fusion1:       new THREE.Vector3(72, 34, 51),
+      health:        new THREE.Vector3(-27, 34, 51),
+      c3_3:          new THREE.Vector3(-53, 34, 51),
+      c3_2:          new THREE.Vector3(-143, 34, 51),
+      c3_1:          new THREE.Vector3(-233, 34, 52),
+      office3:       new THREE.Vector3(-218, 34, 72),
+      // Y = 62
+      meca:          new THREE.Vector3(5, 62, 315),
+      admin:         new THREE.Vector3(5, 62, 493),
+      principal:     new THREE.Vector3(3, 62, 663),
+      bio_lab:       new THREE.Vector3(440, 62, 507),
+      library:       new THREE.Vector3(176, 62, 510),
+      c2_6:          new THREE.Vector3(42, 62, 378),
+      c2_5:          new THREE.Vector3(43, 62, 287),
+      math_room:     new THREE.Vector3(43, 62, 152),
+      // Y = 91
+      fusion2:       new THREE.Vector3(156, 91, 50),
+      wee_class:     new THREE.Vector3(64, 91, 71),
+      c2_4:          new THREE.Vector3(37, 91, 50),
+      c2_3:          new THREE.Vector3(-53, 91, 51),
+      c2_2:          new THREE.Vector3(-143, 91, 51),
+      c2_1:          new THREE.Vector3(-233, 91, 51),
+      office2:       new THREE.Vector3(-218, 91, 70),
+      // Y = 119
+      music:         new THREE.Vector3(3, 119, 274),
+      info_room:     new THREE.Vector3(10, 119, 502),
+      physics_lab:   new THREE.Vector3(443, 119, 510),
+      earth_lab:     new THREE.Vector3(302, 119, 508),
+      chem_lab:      new THREE.Vector3(203, 119, 507),
+      korean_room:   new THREE.Vector3(44, 119, 394),
+      c1_6:          new THREE.Vector3(42, 119, 306),
+      c1_5:          new THREE.Vector3(43, 119, 216),
+      // Y = 150
+      career:        new THREE.Vector3(64, 150, 68),
+      art:           new THREE.Vector3(157, 150, 50),
+      c1_4:          new THREE.Vector3(37, 150, 49),
+      c1_3:          new THREE.Vector3(-51, 150, 50),
+      c1_2:          new THREE.Vector3(-143, 150, 49),
+      c1_1:          new THREE.Vector3(-234, 150, 48),
+      office1_grade: new THREE.Vector3(-218, 150, 69)
+    };
+
+    // 층별 Y 기준값
+    const floorLevels = [4, 34, 62, 91, 119, 150];
+
+    // 가장 가까운 층 높이(Y)를 찾아주는 함수
+    function getNearestFloorY(y) {
+      return floorLevels.reduce((prev, curr) =>
+        Math.abs(curr - y) < Math.abs(prev - y) ? curr : prev
+      );
+    }
+
+    // 실제 계단 좌표를 반영한 층간 계단 구간 데이터
+    // 1->2층: (38, 4, 135) ~ (37, 34, 78)
+    // 2->3층: (12, 34, 73) ~ (12, 62, 136)
+    const stairSegments = [
+      { fromY: 4,   toY: 34,  start: new THREE.Vector3(38, 4, 135),  end: new THREE.Vector3(37, 34, 78) },
+      { fromY: 34,  toY: 62,  start: new THREE.Vector3(12, 34, 73),  end: new THREE.Vector3(12, 62, 136) },
+      { fromY: 62,  toY: 91,  start: new THREE.Vector3(38, 62, 135), end: new THREE.Vector3(37, 91, 78) },
+      { fromY: 91,  toY: 119, start: new THREE.Vector3(12, 91, 73),  end: new THREE.Vector3(12, 119, 136) },
+      { fromY: 119, toY: 150, start: new THREE.Vector3(38, 119, 135),end: new THREE.Vector3(37, 150, 78) }
+    ];
+
+    // 특정 층 내부에서 출발점 -> 도착점까지 복도 코너를 따라 이어주는 함수
+    function addFloorHallway(path, fromPt, toPt, floorY) {
+      if (floorY === 4) {
+        // 1층 복도 라인 (중앙 세로 복도 X≈20, 북쪽 가로 복도 Z≈509)
+        const fromNorth = fromPt.z > 450;
+        const toNorth = toPt.z > 450;
+
+        if (fromNorth && toNorth) {
+          path.push(new THREE.Vector3(fromPt.x, 4, 509));
+          path.push(new THREE.Vector3(toPt.x, 4, 509));
+        } else if (!fromNorth && toNorth) {
+          path.push(new THREE.Vector3(20, 4, fromPt.z));
+          path.push(new THREE.Vector3(20, 4, 509));
+          path.push(new THREE.Vector3(toPt.x, 4, 509));
+        } else if (fromNorth && !toNorth) {
+          path.push(new THREE.Vector3(fromPt.x, 4, 509));
+          path.push(new THREE.Vector3(20, 4, 509));
+          path.push(new THREE.Vector3(20, 4, toPt.z));
+        } else {
+          path.push(new THREE.Vector3(38, 4, fromPt.z));
+          path.push(new THREE.Vector3(38, 4, toPt.z));
+        }
+      } else if (floorY === 34 || floorY === 91 || floorY === 150) {
+        // 2, 4, 6층 구간 (남쪽 가로 복도 Z≈51 라인)
+        path.push(new THREE.Vector3(fromPt.x, floorY, 51));
+        path.push(new THREE.Vector3(toPt.x, floorY, 51));
+      } else if (floorY === 62 || floorY === 119) {
+        // 3, 5층 구간 (중앙 세로 복도 X≈20, 북쪽 가로 복도 Z≈508)
+        const fromNorth = fromPt.z > 480 && fromPt.x > 100;
+        const toNorth = toPt.z > 480 && toPt.x > 100;
+
+        if (fromNorth && toNorth) {
+          path.push(new THREE.Vector3(fromPt.x, floorY, 508));
+          path.push(new THREE.Vector3(toPt.x, floorY, 508));
+        } else if (!fromNorth && toNorth) {
+          path.push(new THREE.Vector3(20, floorY, fromPt.z));
+          path.push(new THREE.Vector3(20, floorY, 508));
+          path.push(new THREE.Vector3(toPt.x, floorY, 508));
+        } else if (fromNorth && !toNorth) {
+          path.push(new THREE.Vector3(fromPt.x, floorY, 508));
+          path.push(new THREE.Vector3(20, floorY, 508));
+          path.push(new THREE.Vector3(20, floorY, toPt.z));
+        } else {
+          path.push(new THREE.Vector3(20, floorY, fromPt.z));
+          path.push(new THREE.Vector3(20, floorY, toPt.z));
+        }
+      }
+    }
+
+    // 현재 위치(어느 층이든 가능)에서 목적지까지 계단과 복도를 거쳐 경로를 만드는 함수
+    function buildPath(startPos, destKey) {
+      const dest = locations[destKey];
+      const startFloorY = getNearestFloorY(startPos.y);
+      const destFloorY = dest.y;
+
+      const startIdx = floorLevels.indexOf(startFloorY);
+      const destIdx = floorLevels.indexOf(destFloorY);
+
+      const path = [startPos.clone()];
+      let currentPt = startPos.clone();
+
+      // 1. 같은 층에 있는 경우: 계단을 타지 않고 현재 층 복도로 바로 안내
+      if (startIdx === destIdx) {
+        addFloorHallway(path, currentPt, dest, startFloorY);
+        path.push(dest.clone());
+        return path;
+      }
+
+      // 2. 위층으로 올라가는 경우
+      if (startIdx < destIdx) {
+        for (let i = startIdx; i < destIdx; i++) {
+          const seg = stairSegments[i];
+          // 현재 층 복도를 따라 계단 입구(seg.start)까지 이동
+          addFloorHallway(path, currentPt, seg.start, floorLevels[i]);
+          path.push(seg.start.clone());
+          // 계단을 타고 다음 층 도착점(seg.end)으로 이동
+          path.push(seg.end.clone());
+          currentPt = seg.end.clone();
+        }
+      }
+      // 3. 아래층으로 내려가는 경우
+      else {
+        for (let i = startIdx - 1; i >= destIdx; i--) {
+          const seg = stairSegments[i];
+          // 현재 층 복도를 따라 내려가는 계단 입구(seg.end)까지 이동
+          addFloorHallway(path, currentPt, seg.end, floorLevels[i + 1]);
+          path.push(seg.end.clone());
+          // 계단을 타고 아래층 도착점(seg.start)으로 이동
+          path.push(seg.start.clone());
+          currentPt = seg.start.clone();
+        }
+      }
+
+      // 4. 목적지 층에 도착한 뒤 복도를 따라 교실 앞까지 이동
+      addFloorHallway(path, currentPt, dest, destFloorY);
+      path.push(dest.clone());
+
+      return path;
+    }
+
+    let routeMesh = null;
+    let destMarker = null;
+    let currentGroundY = 4;
+
+    function drawRoute(points) {
+      clearRoute();
+      if (points.length < 2) return;
+
+      // 중복된 연속 좌표 제거 (선이 꼬이는 현상 방지)
+      const cleanPoints = [points[0]];
+      for (let i = 1; i < points.length; i++) {
+        if (points[i].distanceTo(cleanPoints[cleanPoints.length - 1]) > 1) {
+          cleanPoints.push(points[i]);
+        }
+      }
+      if (cleanPoints.length < 2) return;
+
+      const curve = new THREE.CatmullRomCurve3(cleanPoints, false, 'catmullrom', 0.01);
+      const tubeGeometry = new THREE.TubeGeometry(curve, 200, 1.5, 8, false);
+      const tubeMaterial = new THREE.MeshBasicMaterial({ color: 0x00ffff });
+      routeMesh = new THREE.Mesh(tubeGeometry, tubeMaterial);
+      scene.add(routeMesh);
+
+      const endPoint = cleanPoints[cleanPoints.length - 1];
+      const markerGeo = new THREE.CylinderGeometry(3.5, 3.5, 22, 16);
+      const markerMat = new THREE.MeshBasicMaterial({ color: 0xff3333, transparent: true, opacity: 0.85 });
+      destMarker = new THREE.Mesh(markerGeo, markerMat);
+      destMarker.position.set(endPoint.x, endPoint.y + 11, endPoint.z);
+      scene.add(destMarker);
+    }
+
+    function clearRoute() {
+      if (routeMesh) { scene.remove(routeMesh); routeMesh = null; }
+      if (destMarker) { scene.remove(destMarker); destMarker = null; }
+    }
+
+    document.getElementById('find-btn').addEventListener('click', () => {
+      const startType = document.getElementById('start-select').value;
+      const destKey = document.getElementById('destination-select').value;
+
+      if (!destKey || !locations[destKey]) {
+        alert('도착지를 먼저 선택해주세요!');
+        return;
+      }
+
+      const startPos = (startType === 'entrance')
+        ? locations.entrance.clone()
+        : new THREE.Vector3(Math.round(camera.position.x), Math.round(currentGroundY + 2), Math.round(camera.position.z));
+
+      const routePoints = buildPath(startPos, destKey);
+      drawRoute(routePoints);
+    });
+
+    document.getElementById('clear-btn').addEventListener('click', clearRoute);
+
+    document.getElementById('copy-btn').addEventListener('click', () => {
+      const posText = document.getElementById('current-pos').innerText;
+      navigator.clipboard.writeText(`new THREE.Vector3(${posText}),`);
+      alert(`좌표가 복사되었습니다!\nnew THREE.Vector3(${posText}),`);
+    });
+
+    // 5. 1인칭 시점 이동 설정
+    const controls = new PointerLockControls(camera, document.body);
+    renderer.domElement.addEventListener('click', () => {
+      controls.lock();
+    });
+
+    const keys = { w: false, a: false, s: false, d: false };
+    document.addEventListener('keydown', (e) => { if (keys.hasOwnProperty(e.key.toLowerCase())) keys[e.key.toLowerCase()] = true; });
+    document.addEventListener('keyup', (e) => { if (keys.hasOwnProperty(e.key.toLowerCase())) keys[e.key.toLowerCase()] = false; });
+
+    // 6. 바닥(계단) 및 벽 충돌 감지
+    const raycaster = new THREE.Raycaster();
+    const downDirection = new THREE.Vector3(0, -1, 0);
+    const eyeHeight = 12.5;
+    const moveSpeed = 2.2;
+    const wallDistance = 8;
+
+    function canMove(directionVector) {
+      if (!schoolModel) return true;
+      const origin = camera.position.clone();
+      origin.y -= eyeHeight * 0.3;
+      raycaster.set(origin, directionVector.normalize());
+      const hits = raycaster.intersectObject(schoolModel, true);
+      if (hits.length > 0 && hits[0].distance < wallDistance) return false;
+      return true;
+    }
+
+    const posDisplay = document.getElementById('current-pos');
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      if (controls.isLocked && schoolModel) {
+        const forward = new THREE.Vector3();
+        camera.getWorldDirection(forward);
+        forward.y = 0;
+        forward.normalize();
+
+        const right = new THREE.Vector3();
+        right.crossVectors(forward, camera.up).normalize();
+
+        if (keys.w && canMove(forward.clone())) controls.moveForward(moveSpeed);
+        if (keys.s && canMove(forward.clone().negate())) controls.moveForward(-moveSpeed);
+        if (keys.d && canMove(right.clone())) controls.moveRight(moveSpeed);
+        if (keys.a && canMove(right.clone().negate())) controls.moveRight(-moveSpeed);
+      }
+
+      if (schoolModel) {
+        raycaster.set(camera.position, downDirection);
+        const intersects = raycaster.intersectObject(schoolModel, true);
+        if (intersects.length > 0) {
+          currentGroundY = intersects[0].point.y;
+          const targetY = currentGroundY + eyeHeight;
+          camera.position.y += (targetY - camera.position.y) * 0.2;
+
+          const x = Math.round(camera.position.x);
+          const y = Math.round(currentGroundY + 2);
+          const z = Math.round(camera.position.z);
+          posDisplay.innerText = `${x}, ${y}, ${z}`;
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
