@@ -2,14 +2,15 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>우리 학교 3D 길찾기</title>
   <style>
-    body { margin: 0; overflow: hidden; font-family: 'Malgun Gothic', sans-serif; }
+    body { margin: 0; overflow: hidden; font-family: 'Malgun Gothic', sans-serif; touch-action: none; user-select: none; }
     #nav-panel {
       position: absolute; top: 16px; left: 16px;
       background: rgba(15, 23, 42, 0.88); color: white;
       padding: 16px; border-radius: 12px;
-      width: 265px; z-index: 10;
+      width: 265px; z-index: 20;
       box-shadow: 0 4px 15px rgba(0,0,0,0.35);
       backdrop-filter: blur(4px);
     }
@@ -25,13 +26,36 @@
       background: #3b82f6; color: white; font-weight: bold; cursor: pointer;
     }
     button:hover { background: #2563eb; }
-    #clear-btn { background: #475569; }
-    #coord-box {
-      margin-top: 8px; padding-top: 8px;
-      border-top: 1px solid rgba(255,255,255,0.2);
-      font-size: 12px; color: #cbd5e1;
+    #clear-btn { background: #475569; margin-bottom: 0; }
+    #guide-text {
+      margin-top: 10px; font-size: 11px; color: #94a3b8; line-height: 1.4;
     }
-    #copy-btn { background: #334155; margin-top: 5px; font-size: 12px; margin-bottom: 0; }
+
+    /* 모바일 전용 가상 조이스틱 스타일 */
+    #joystick-zone {
+      display: none;
+      position: absolute; bottom: 32px; left: 32px;
+      width: 120px; height: 120px;
+      background: rgba(255, 255, 255, 0.18);
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      border-radius: 50%;
+      z-index: 15;
+      touch-action: none;
+    }
+    #joystick-knob {
+      position: absolute; top: 35px; left: 35px;
+      width: 50px; height: 50px;
+      background: rgba(56, 189, 248, 0.85);
+      border-radius: 50%;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+      pointer-events: none;
+    }
+
+    @media (max-width: 600px) {
+      #nav-panel { width: 220px; padding: 12px; top: 10px; left: 10px; }
+      #nav-panel h3 { font-size: 14px; }
+      select, button { padding: 7px; font-size: 12px; }
+    }
   </style>
   <script type="importmap">
     {
@@ -114,13 +138,15 @@
       </optgroup>
     </select>
 
-    <button id="find-btn">경로 안내 시작</button>
+    <button id="find-btn">최단 경로 안내 시작</button>
     <button id="clear-btn">경로 지우기</button>
 
-    <div id="coord-box">
-      <div>현재 좌표: <span id="current-pos">0, 0, 0</span></div>
-      <button id="copy-btn">현재 좌표 복사하기</button>
-    </div>
+    <div id="guide-text"></div>
+  </div>
+
+  <!-- 모바일용 조이스틱 -->
+  <div id="joystick-zone">
+    <div id="joystick-knob"></div>
   </div>
 
   <script type="module">
@@ -129,12 +155,25 @@
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
     import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 
+    // 기기 판별 (모바일/태블릿 터치 기기 여부)
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
+                     || (navigator.maxTouchPoints && navigator.maxTouchPoints > 1);
+
+    const guideText = document.getElementById('guide-text');
+    if (isMobile) {
+      document.getElementById('joystick-zone').style.display = 'block';
+      guideText.innerHTML = '• 왼쪽 조이스틱: 이동<br>• 화면 드래그: 주변 둘러보기';
+    } else {
+      guideText.innerHTML = '• 화면 클릭: 1인칭 시점 시작<br>• 이동: W, A, S, D / 시점: 마우스<br>• ESC: 마우스 커서 꺼내기';
+    }
+
     // 1. 무대, 카메라, 렌더러 설정
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x87ceeb);
 
     const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 3000);
     camera.position.set(-37, 16.5, 291);
+    camera.rotation.order = 'YXZ'; // 모바일 시점 회전을 위한 오일러 순서 설정
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -223,20 +262,19 @@
       office1_grade: new THREE.Vector3(-218, 150, 69)
     };
 
-    // 층별 Y 기준값
     const floorLevels = [4, 34, 62, 91, 119, 150];
 
-    // 가장 가까운 층 높이(Y)를 찾아주는 함수
     function getNearestFloorY(y) {
       return floorLevels.reduce((prev, curr) =>
         Math.abs(curr - y) < Math.abs(prev - y) ? curr : prev
       );
     }
 
-    // 실제 계단 좌표를 반영한 층간 계단 구간 데이터
-    // 1->2층: (38, 4, 135) ~ (37, 34, 78)
-    // 2->3층: (12, 34, 73) ~ (12, 62, 136)
-    const stairSegments = [
+    // ========================================================
+    // 🪜 계단 2곳 정의 (중앙 계단 & 북쪽 계단)
+    // ========================================================
+    // 1) 중앙 계단 (Z ≈ 73~136 라인)
+    const centerStairs = [
       { fromY: 4,   toY: 34,  start: new THREE.Vector3(38, 4, 135),  end: new THREE.Vector3(37, 34, 78) },
       { fromY: 34,  toY: 62,  start: new THREE.Vector3(12, 34, 73),  end: new THREE.Vector3(12, 62, 136) },
       { fromY: 62,  toY: 91,  start: new THREE.Vector3(38, 62, 135), end: new THREE.Vector3(37, 91, 78) },
@@ -244,12 +282,20 @@
       { fromY: 119, toY: 150, start: new THREE.Vector3(38, 119, 135),end: new THREE.Vector3(37, 150, 78) }
     ];
 
-    // 특정 층 내부에서 출발점 -> 도착점까지 복도 코너를 따라 이어주는 함수
+    // 2) 북쪽 계단 (1층(1,4,450) -> 중간참(-60,33,470) -> 3층(4,62,469) 구조 반영)
+    const northStairs = [
+      { fromY: 4,   toY: 34,  start: new THREE.Vector3(1, 4, 450),   end: new THREE.Vector3(-60, 34, 470) },
+      { fromY: 34,  toY: 62,  start: new THREE.Vector3(-60, 34, 470),end: new THREE.Vector3(4, 62, 469) },
+      { fromY: 62,  toY: 91,  start: new THREE.Vector3(1, 62, 450),  end: new THREE.Vector3(-60, 91, 470) },
+      { fromY: 91,  toY: 119, start: new THREE.Vector3(-60, 91, 470),end: new THREE.Vector3(4, 119, 469) },
+      { fromY: 119, toY: 150, start: new THREE.Vector3(1, 119, 450), end: new THREE.Vector3(-60, 150, 470) }
+    ];
+
+    // 특정 층 내부 복도 연결 함수
     function addFloorHallway(path, fromPt, toPt, floorY) {
       if (floorY === 4) {
-        // 1층 복도 라인 (중앙 세로 복도 X≈20, 북쪽 가로 복도 Z≈509)
-        const fromNorth = fromPt.z > 450;
-        const toNorth = toPt.z > 450;
+        const fromNorth = fromPt.z > 440;
+        const toNorth = toPt.z > 440;
 
         if (fromNorth && toNorth) {
           path.push(new THREE.Vector3(fromPt.x, 4, 509));
@@ -267,11 +313,20 @@
           path.push(new THREE.Vector3(38, 4, toPt.z));
         }
       } else if (floorY === 34 || floorY === 91 || floorY === 150) {
-        // 2, 4, 6층 구간 (남쪽 가로 복도 Z≈51 라인)
-        path.push(new THREE.Vector3(fromPt.x, floorY, 51));
-        path.push(new THREE.Vector3(toPt.x, floorY, 51));
+        // 남쪽 가로 복도(Z≈51)로 연결 (북쪽 계단(-60, Y, 470)에서 올 경우 중앙 세로통로(X≈5)를 거쳐 Z≈51로 이동)
+        if (fromPt.z > 300) {
+          path.push(new THREE.Vector3(5, floorY, fromPt.z));
+          path.push(new THREE.Vector3(5, floorY, 51));
+        } else {
+          path.push(new THREE.Vector3(fromPt.x, floorY, 51));
+        }
+        if (toPt.z > 300) {
+          path.push(new THREE.Vector3(5, floorY, 51));
+          path.push(new THREE.Vector3(5, floorY, toPt.z));
+        } else {
+          path.push(new THREE.Vector3(toPt.x, floorY, 51));
+        }
       } else if (floorY === 62 || floorY === 119) {
-        // 3, 5층 구간 (중앙 세로 복도 X≈20, 북쪽 가로 복도 Z≈508)
         const fromNorth = fromPt.z > 480 && fromPt.x > 100;
         const toNorth = toPt.z > 480 && toPt.x > 100;
 
@@ -293,55 +348,69 @@
       }
     }
 
-    // 현재 위치(어느 층이든 가능)에서 목적지까지 계단과 복도를 거쳐 경로를 만드는 함수
-    function buildPath(startPos, destKey) {
-      const dest = locations[destKey];
+    // 지정된 계단 세트를 이용해 경로 배열을 생성하는 보조 함수
+    function generatePathWithStairs(startPos, dest, stairSet) {
       const startFloorY = getNearestFloorY(startPos.y);
       const destFloorY = dest.y;
-
       const startIdx = floorLevels.indexOf(startFloorY);
       const destIdx = floorLevels.indexOf(destFloorY);
 
       const path = [startPos.clone()];
       let currentPt = startPos.clone();
 
-      // 1. 같은 층에 있는 경우: 계단을 타지 않고 현재 층 복도로 바로 안내
       if (startIdx === destIdx) {
         addFloorHallway(path, currentPt, dest, startFloorY);
         path.push(dest.clone());
         return path;
       }
 
-      // 2. 위층으로 올라가는 경우
       if (startIdx < destIdx) {
         for (let i = startIdx; i < destIdx; i++) {
-          const seg = stairSegments[i];
-          // 현재 층 복도를 따라 계단 입구(seg.start)까지 이동
+          const seg = stairSet[i];
           addFloorHallway(path, currentPt, seg.start, floorLevels[i]);
           path.push(seg.start.clone());
-          // 계단을 타고 다음 층 도착점(seg.end)으로 이동
           path.push(seg.end.clone());
           currentPt = seg.end.clone();
         }
-      }
-      // 3. 아래층으로 내려가는 경우
-      else {
+      } else {
         for (let i = startIdx - 1; i >= destIdx; i--) {
-          const seg = stairSegments[i];
-          // 현재 층 복도를 따라 내려가는 계단 입구(seg.end)까지 이동
+          const seg = stairSet[i];
           addFloorHallway(path, currentPt, seg.end, floorLevels[i + 1]);
           path.push(seg.end.clone());
-          // 계단을 타고 아래층 도착점(seg.start)으로 이동
           path.push(seg.start.clone());
           currentPt = seg.start.clone();
         }
       }
 
-      // 4. 목적지 층에 도착한 뒤 복도를 따라 교실 앞까지 이동
       addFloorHallway(path, currentPt, dest, destFloorY);
       path.push(dest.clone());
-
       return path;
+    }
+
+    // 경로 전체 길이 계산 함수
+    function getPathLength(points) {
+      let total = 0;
+      for (let i = 1; i < points.length; i++) {
+        total += points[i].distanceTo(points[i - 1]);
+      }
+      return total;
+    }
+
+    // 두 계단 경로 중 최단 경로(최적 경로) 자동 선택 함수
+    function buildOptimalPath(startPos, destKey) {
+      const dest = locations[destKey];
+      const pathViaCenter = generatePathWithStairs(startPos, dest, centerStairs);
+      const pathViaNorth  = generatePathWithStairs(startPos, dest, northStairs);
+
+      // 같은 층이면 둘 다 동일하므로 바로 반환
+      if (getNearestFloorY(startPos.y) === dest.y) {
+        return pathViaCenter;
+      }
+
+      const distCenter = getPathLength(pathViaCenter);
+      const distNorth  = getPathLength(pathViaNorth);
+
+      return distNorth < distCenter ? pathViaNorth : pathViaCenter;
     }
 
     let routeMesh = null;
@@ -352,7 +421,6 @@
       clearRoute();
       if (points.length < 2) return;
 
-      // 중복된 연속 좌표 제거 (선이 꼬이는 현상 방지)
       const cleanPoints = [points[0]];
       for (let i = 1; i < points.length; i++) {
         if (points[i].distanceTo(cleanPoints[cleanPoints.length - 1]) > 1) {
@@ -393,27 +461,121 @@
         ? locations.entrance.clone()
         : new THREE.Vector3(Math.round(camera.position.x), Math.round(currentGroundY + 2), Math.round(camera.position.z));
 
-      const routePoints = buildPath(startPos, destKey);
-      drawRoute(routePoints);
+      const optimalPoints = buildOptimalPath(startPos, destKey);
+      drawRoute(optimalPoints);
     });
 
     document.getElementById('clear-btn').addEventListener('click', clearRoute);
 
-    document.getElementById('copy-btn').addEventListener('click', () => {
-      const posText = document.getElementById('current-pos').innerText;
-      navigator.clipboard.writeText(`new THREE.Vector3(${posText}),`);
-      alert(`좌표가 복사되었습니다!\nnew THREE.Vector3(${posText}),`);
-    });
-
-    // 5. 1인칭 시점 이동 설정
+    // ========================================================
+    // 5. PC(PointerLock + WASD) & 모바일(조이스틱 + 터치 드래그) 조작
+    // ========================================================
     const controls = new PointerLockControls(camera, document.body);
-    renderer.domElement.addEventListener('click', () => {
-      controls.lock();
-    });
+    if (!isMobile) {
+      renderer.domElement.addEventListener('click', () => {
+        controls.lock();
+      });
+    }
 
     const keys = { w: false, a: false, s: false, d: false };
     document.addEventListener('keydown', (e) => { if (keys.hasOwnProperty(e.key.toLowerCase())) keys[e.key.toLowerCase()] = true; });
     document.addEventListener('keyup', (e) => { if (keys.hasOwnProperty(e.key.toLowerCase())) keys[e.key.toLowerCase()] = false; });
+
+    // 모바일 가상 조이스틱 로직
+    let joyX = 0, joyY = 0;
+    let joyTouchId = null;
+    const joyZone = document.getElementById('joystick-zone');
+    const joyKnob = document.getElementById('joystick-knob');
+    const maxRadius = 35;
+
+    joyZone.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const touch = e.changedTouches[0];
+      joyTouchId = touch.identifier;
+      updateJoystick(touch);
+    }, { passive: false });
+
+    joyZone.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === joyTouchId) {
+          updateJoystick(e.changedTouches[i]);
+        }
+      }
+    }, { passive: false });
+
+    function resetJoystick(e) {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === joyTouchId) {
+          joyTouchId = null;
+          joyX = 0;
+          joyY = 0;
+          joyKnob.style.transform = 'translate(0px, 0px)';
+        }
+      }
+    }
+    joyZone.addEventListener('touchend', resetJoystick);
+    joyZone.addEventListener('touchcancel', resetJoystick);
+
+    function updateJoystick(touch) {
+      const rect = joyZone.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      let dx = touch.clientX - centerX;
+      let dy = touch.clientY - centerY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
+      }
+      joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      joyX = dx / maxRadius;  // 좌우 (-1 ~ 1)
+      joyY = dy / maxRadius;  // 앞뒤 (-1 ~ 1, 위쪽이 음수)
+    }
+
+    // 모바일 화면 드래그 시점 회전 로직
+    let lookTouchId = null;
+    let lastLookX = 0, lastLookY = 0;
+
+    renderer.domElement.addEventListener('touchstart', (e) => {
+      if (!isMobile) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier !== joyTouchId && lookTouchId === null) {
+          lookTouchId = t.identifier;
+          lastLookX = t.clientX;
+          lastLookY = t.clientY;
+        }
+      }
+    }, { passive: true });
+
+    renderer.domElement.addEventListener('touchmove', (e) => {
+      if (!isMobile || lookTouchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === lookTouchId) {
+          const deltaX = t.clientX - lastLookX;
+          const deltaY = t.clientY - lastLookY;
+          lastLookX = t.clientX;
+          lastLookY = t.clientY;
+
+          camera.rotation.y -= deltaX * 0.005;
+          camera.rotation.x -= deltaY * 0.005;
+          camera.rotation.x = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, camera.rotation.x));
+        }
+      }
+    }, { passive: true });
+
+    function endLookTouch(e) {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === lookTouchId) {
+          lookTouchId = null;
+        }
+      }
+    }
+    renderer.domElement.addEventListener('touchend', endLookTouch);
+    renderer.domElement.addEventListener('touchcancel', endLookTouch);
 
     // 6. 바닥(계단) 및 벽 충돌 감지
     const raycaster = new THREE.Raycaster();
@@ -432,12 +594,10 @@
       return true;
     }
 
-    const posDisplay = document.getElementById('current-pos');
-
     function animate() {
       requestAnimationFrame(animate);
 
-      if (controls.isLocked && schoolModel) {
+      if (schoolModel) {
         const forward = new THREE.Vector3();
         camera.getWorldDirection(forward);
         forward.y = 0;
@@ -446,24 +606,39 @@
         const right = new THREE.Vector3();
         right.crossVectors(forward, camera.up).normalize();
 
-        if (keys.w && canMove(forward.clone())) controls.moveForward(moveSpeed);
-        if (keys.s && canMove(forward.clone().negate())) controls.moveForward(-moveSpeed);
-        if (keys.d && canMove(right.clone())) controls.moveRight(moveSpeed);
-        if (keys.a && canMove(right.clone().negate())) controls.moveRight(-moveSpeed);
-      }
+        // PC 키보드 이동
+        if (!isMobile && controls.isLocked) {
+          if (keys.w && canMove(forward.clone())) controls.moveForward(moveSpeed);
+          if (keys.s && canMove(forward.clone().negate())) controls.moveForward(-moveSpeed);
+          if (keys.d && canMove(right.clone())) controls.moveRight(moveSpeed);
+          if (keys.a && canMove(right.clone().negate())) controls.moveRight(-moveSpeed);
+        }
 
-      if (schoolModel) {
+        // 모바일 조이스틱 이동
+        if (isMobile && (Math.abs(joyX) > 0.1 || Math.abs(joyY) > 0.1)) {
+          const forwardAmount = -joyY * moveSpeed;
+          const rightAmount = joyX * moveSpeed;
+
+          if (forwardAmount > 0 && canMove(forward.clone())) {
+            camera.position.addScaledVector(forward, forwardAmount);
+          } else if (forwardAmount < 0 && canMove(forward.clone().negate())) {
+            camera.position.addScaledVector(forward, forwardAmount);
+          }
+
+          if (rightAmount > 0 && canMove(right.clone())) {
+            camera.position.addScaledVector(right, rightAmount);
+          } else if (rightAmount < 0 && canMove(right.clone().negate())) {
+            camera.position.addScaledVector(right, rightAmount);
+          }
+        }
+
+        // 바닥 및 계단 높이 자동 맞춤
         raycaster.set(camera.position, downDirection);
         const intersects = raycaster.intersectObject(schoolModel, true);
         if (intersects.length > 0) {
           currentGroundY = intersects[0].point.y;
           const targetY = currentGroundY + eyeHeight;
           camera.position.y += (targetY - camera.position.y) * 0.2;
-
-          const x = Math.round(camera.position.x);
-          const y = Math.round(currentGroundY + 2);
-          const z = Math.round(camera.position.z);
-          posDisplay.innerText = `${x}, ${y}, ${z}`;
         }
       }
 
