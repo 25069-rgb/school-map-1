@@ -27,6 +27,14 @@
     }
     button:hover { background: #2563eb; }
     #clear-btn { background: #475569; margin-bottom: 0; }
+    #status-badge {
+      display: none;
+      margin-bottom: 8px; padding: 6px 10px;
+      background: rgba(56, 189, 248, 0.18);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      border-radius: 6px; font-size: 12px; color: #7dd3fc;
+      text-align: center;
+    }
     #guide-text {
       margin-top: 10px; font-size: 11px; color: #94a3b8; line-height: 1.4;
     }
@@ -70,10 +78,10 @@
   <div id="nav-panel">
     <h3>🧭 우리 학교 3D 길찾기</h3>
     
-    <label for="start-select">출발지</label>
+    <label for="start-select">출발 방식</label>
     <select id="start-select">
-      <option value="entrance">중앙현관 (기본 출발지)</option>
-      <option value="current">현재 내 위치에서 출발</option>
+      <option value="current">현재 내 위치에서 실시간 안내</option>
+      <option value="entrance">중앙현관 고정 출발</option>
     </select>
 
     <label for="destination-select">도착지 (총 45곳)</label>
@@ -137,6 +145,8 @@
         <option value="office1_grade">1학년 교무실</option>
       </optgroup>
     </select>
+
+    <div id="status-badge">실시간 경로 안내 중...</div>
 
     <button id="find-btn">최단 경로 안내 시작</button>
     <button id="clear-btn">경로 지우기</button>
@@ -278,10 +288,11 @@
       { fromY: 119, toY: 150, start: new THREE.Vector3(38, 119, 135),end: new THREE.Vector3(37, 150, 78) }
     ];
 
-    // 2) 북쪽 계단 (1층(1,4,450) -> 중간참(-60,33,470) -> 3층(4,62,469))
+    // 2) 북쪽 계단 (1층(1,4,450) -> 중간참(-60,33,470) -> 3층(4,62,469) -> 중간참(-60,91,470) -> 5층(4,119,469))
+    // 북쪽 계단은 Y=4, 62, 119 층(북쪽 복도가 있는 층)을 직통으로 연결함
     const northStairs = [
-      { fromY: 4,   toY: 34,  start: new THREE.Vector3(1, 4, 450),   end: new THREE.Vector3(-60, 34, 470) },
-      { fromY: 34,  toY: 62,  start: new THREE.Vector3(-60, 34, 470),end: new THREE.Vector3(4, 62, 469) },
+      { fromY: 4,   toY: 34,  start: new THREE.Vector3(1, 4, 450),   end: new THREE.Vector3(-60, 33, 470) },
+      { fromY: 34,  toY: 62,  start: new THREE.Vector3(-60, 33, 470),end: new THREE.Vector3(4, 62, 469) },
       { fromY: 62,  toY: 91,  start: new THREE.Vector3(1, 62, 450),  end: new THREE.Vector3(-60, 91, 470) },
       { fromY: 91,  toY: 119, start: new THREE.Vector3(-60, 91, 470),end: new THREE.Vector3(4, 119, 469) },
       { fromY: 119, toY: 150, start: new THREE.Vector3(1, 119, 450), end: new THREE.Vector3(-60, 150, 470) }
@@ -297,13 +308,18 @@
           path.push(new THREE.Vector3(fromPt.x, 4, 505));
           path.push(new THREE.Vector3(toPt.x, 4, 505));
         } else if (!fromNorth && toNorth) {
-          path.push(new THREE.Vector3(15, 4, fromPt.z));
-          path.push(new THREE.Vector3(15, 4, 505));
-          path.push(new THREE.Vector3(toPt.x, 4, 505));
+          path.push(new THREE.Vector3(10, 4, fromPt.z));
+          path.push(new THREE.Vector3(10, 4, 450));
+          if (toPt.z > 475) {
+            path.push(new THREE.Vector3(10, 4, 505));
+            path.push(new THREE.Vector3(toPt.x, 4, 505));
+          }
         } else if (fromNorth && !toNorth) {
-          path.push(new THREE.Vector3(fromPt.x, 4, 505));
-          path.push(new THREE.Vector3(15, 4, 505));
-          path.push(new THREE.Vector3(15, 4, toPt.z));
+          if (fromPt.z > 475) {
+            path.push(new THREE.Vector3(fromPt.x, 4, 505));
+            path.push(new THREE.Vector3(10, 4, 505));
+          }
+          path.push(new THREE.Vector3(10, 4, toPt.z));
         } else {
           path.push(new THREE.Vector3(25, 4, fromPt.z));
           path.push(new THREE.Vector3(25, 4, toPt.z));
@@ -322,20 +338,21 @@
           path.push(new THREE.Vector3(toPt.x, floorY, 51));
         }
       } else if (floorY === 62 || floorY === 119) {
-        const fromNorth = fromPt.z > 450 && fromPt.x > 100;
-        const toNorth = toPt.z > 450 && toPt.x > 100;
+        // 북쪽 계단 출구(4, Y, 469)에서 바로 북쪽 복도(Z≈502~508, 정보실·실험실·행정실 등)로 직통 연결
+        const fromNorth = fromPt.z > 440;
+        const toNorth = toPt.z > 440;
 
         if (fromNorth && toNorth) {
-          path.push(new THREE.Vector3(fromPt.x, floorY, 508));
-          path.push(new THREE.Vector3(toPt.x, floorY, 508));
+          path.push(new THREE.Vector3(fromPt.x, floorY, 505));
+          path.push(new THREE.Vector3(toPt.x, floorY, 505));
         } else if (!fromNorth && toNorth) {
-          path.push(new THREE.Vector3(15, floorY, fromPt.z));
-          path.push(new THREE.Vector3(15, floorY, 508));
-          path.push(new THREE.Vector3(toPt.x, floorY, 508));
+          path.push(new THREE.Vector3(10, floorY, fromPt.z));
+          path.push(new THREE.Vector3(10, floorY, 505));
+          path.push(new THREE.Vector3(toPt.x, floorY, 505));
         } else if (fromNorth && !toNorth) {
-          path.push(new THREE.Vector3(fromPt.x, floorY, 508));
-          path.push(new THREE.Vector3(15, floorY, 508));
-          path.push(new THREE.Vector3(15, floorY, toPt.z));
+          path.push(new THREE.Vector3(fromPt.x, floorY, 469));
+          path.push(new THREE.Vector3(10, floorY, 469));
+          path.push(new THREE.Vector3(10, floorY, toPt.z));
         } else {
           path.push(new THREE.Vector3(15, floorY, fromPt.z));
           path.push(new THREE.Vector3(15, floorY, toPt.z));
@@ -343,7 +360,6 @@
       }
     }
 
-    // 지정된 계단 세트로 전체 경로 생성
     function generatePathWithStairs(startPos, dest, stairSet) {
       const startFloorY = getNearestFloorY(startPos.y);
       const destFloorY = dest.y;
@@ -394,7 +410,7 @@
       return total;
     }
 
-    // 가까운 계단 우선 + 총 이동 거리를 종합해 최적의 계단 선택
+    // 두 계단 중 실제 최단 이동 경로 자동 선택
     function buildOptimalPath(startPos, destKey) {
       const dest = locations[destKey];
       const startFloorY = getNearestFloorY(startPos.y);
@@ -408,26 +424,26 @@
         return pathViaCenter;
       }
 
-      // 출발 층에서 각 계단 입구까지의 직선 거리 계산
-      const centerEntry = startIdx < destIdx ? centerStairs[startIdx].start : centerStairs[startIdx - 1].end;
-      const northEntry  = startIdx < destIdx ? northStairs[startIdx].start  : northStairs[startIdx - 1].end;
+      // 북쪽 계단은 Y=4, 62, 119 층(북쪽 라인) 전용 직통 계단이므로
+      // 출발층과 도착층이 모두 북쪽 복도권(Y=4, 62, 119)이고 북쪽 계단 쪽에 가까우면 우선 반영
+      const distCenter = getPathLength(pathViaCenter);
+      const distNorth  = getPathLength(pathViaNorth);
 
-      const distToCenterEntry = startPos.distanceTo(centerEntry);
-      const distToNorthEntry  = startPos.distanceTo(northEntry);
-
-      // 현재 위치에서 가까운 계단 입구에 가중치(2.5배)를 주어 근처 계단을 무시하고 멀리 돌아가는 현상 방지
-      const scoreCenter = getPathLength(pathViaCenter) + distToCenterEntry * 2.5;
-      const scoreNorth  = getPathLength(pathViaNorth)  + distToNorthEntry * 2.5;
-
-      return scoreNorth < scoreCenter ? pathViaNorth : pathViaCenter;
+      return distNorth < distCenter ? pathViaNorth : pathViaCenter;
     }
 
     let routeMesh = null;
     let destMarker = null;
     let currentGroundY = 4;
 
+    // 실시간 길찾기 상태 관리 변수
+    let activeDestKey = null;
+    let activeStartMode = 'current';
+    let lastUpdatePos = new THREE.Vector3(99999, 99999, 99999);
+    const statusBadge = document.getElementById('status-badge');
+
     function drawRoute(points) {
-      clearRoute();
+      clearVisuals();
       if (points.length < 2) return;
 
       const cleanPoints = [points[0]];
@@ -452,9 +468,45 @@
       scene.add(destMarker);
     }
 
-    function clearRoute() {
+    function clearVisuals() {
       if (routeMesh) { scene.remove(routeMesh); routeMesh = null; }
       if (destMarker) { scene.remove(destMarker); destMarker = null; }
+    }
+
+    function stopNavigation() {
+      activeDestKey = null;
+      lastUpdatePos.set(99999, 99999, 99999);
+      statusBadge.style.display = 'none';
+      clearVisuals();
+    }
+
+    function updateActiveRoute(force = false) {
+      if (!activeDestKey || !locations[activeDestKey]) return;
+
+      const myPos = new THREE.Vector3(
+        Math.round(camera.position.x),
+        Math.round(currentGroundY + 2),
+        Math.round(camera.position.z)
+      );
+
+      // 도착 판정 (목적지와 거리 15 이내로 가까워지면 안내 종료)
+      if (activeStartMode === 'current' && myPos.distanceTo(locations[activeDestKey]) < 15) {
+        statusBadge.innerText = '🎉 목적지에 도착했습니다!';
+        clearVisuals();
+        activeDestKey = null;
+        return;
+      }
+
+      // 실시간 모드에서는 위치가 2 이상 변했을 때만 부드럽게 경로 재계산
+      if (activeStartMode === 'current') {
+        if (!force && myPos.distanceTo(lastUpdatePos) < 2) return;
+        lastUpdatePos.copy(myPos);
+        const optimalPoints = buildOptimalPath(myPos, activeDestKey);
+        drawRoute(optimalPoints);
+      } else if (force) {
+        const optimalPoints = buildOptimalPath(locations.entrance.clone(), activeDestKey);
+        drawRoute(optimalPoints);
+      }
     }
 
     document.getElementById('find-btn').addEventListener('click', () => {
@@ -466,15 +518,17 @@
         return;
       }
 
-      const startPos = (startType === 'entrance')
-        ? locations.entrance.clone()
-        : new THREE.Vector3(Math.round(camera.position.x), Math.round(currentGroundY + 2), Math.round(camera.position.z));
+      activeStartMode = startType;
+      activeDestKey = destKey;
+      statusBadge.style.display = 'block';
+      statusBadge.innerText = startType === 'current'
+        ? '🔄 내 위치 기준 실시간 최단 경로 안내 중'
+        : '📍 중앙현관 기준 최단 경로 안내 중';
 
-      const optimalPoints = buildOptimalPath(startPos, destKey);
-      drawRoute(optimalPoints);
+      updateActiveRoute(true);
     });
 
-    document.getElementById('clear-btn').addEventListener('click', clearRoute);
+    document.getElementById('clear-btn').addEventListener('click', stopNavigation);
 
     // 5. PC & 모바일 조작
     const controls = new PointerLockControls(camera, document.body);
@@ -643,6 +697,11 @@
           currentGroundY = intersects[0].point.y;
           const targetY = currentGroundY + eyeHeight;
           camera.position.y += (targetY - camera.position.y) * 0.2;
+        }
+
+        // 이동할 때마다 실시간으로 최단 경로 업데이트
+        if (activeDestKey) {
+          updateActiveRoute(false);
         }
       }
 
