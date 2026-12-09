@@ -288,25 +288,29 @@
       { fromY: 119, toY: 150, start: new THREE.Vector3(38, 119, 135),end: new THREE.Vector3(37, 150, 78) }
     ];
 
-    // 2) 북쪽 계단 (1층(1,4,450) -> 중간참(-60,33,470) -> 3층(4,62,469) -> 중간참(-60,91,470) -> 5층(4,119,469))
-    // 북쪽 계단은 Y=4, 62, 119 층(북쪽 복도가 있는 층)을 직통으로 연결함
+    // 2) 북쪽 계단: 1층(1,4,450) -> 중간참(-60,33,470) -> 3층(4,62,469) -> 중간참(-60,91,470) -> 5층(4,119,469)
     const northStairs = [
       { fromY: 4,   toY: 34,  start: new THREE.Vector3(1, 4, 450),   end: new THREE.Vector3(-60, 33, 470) },
       { fromY: 34,  toY: 62,  start: new THREE.Vector3(-60, 33, 470),end: new THREE.Vector3(4, 62, 469) },
-      { fromY: 62,  toY: 91,  start: new THREE.Vector3(1, 62, 450),  end: new THREE.Vector3(-60, 91, 470) },
+      { fromY: 62,  toY: 91,  start: new THREE.Vector3(4, 62, 469),  end: new THREE.Vector3(-60, 91, 470) },
       { fromY: 91,  toY: 119, start: new THREE.Vector3(-60, 91, 470),end: new THREE.Vector3(4, 119, 469) },
-      { fromY: 119, toY: 150, start: new THREE.Vector3(1, 119, 450), end: new THREE.Vector3(-60, 150, 470) }
+      { fromY: 119, toY: 150, start: new THREE.Vector3(4, 119, 469), end: new THREE.Vector3(-60, 150, 470) }
     ];
 
     // 특정 층 내부 복도 연결 함수
     function addFloorHallway(path, fromPt, toPt, floorY) {
       if (floorY === 4) {
-        const fromNorth = fromPt.z > 430;
-        const toNorth = toPt.z > 430;
+        const fromNorth = fromPt.z > 410;
+        const toNorth = toPt.z > 410;
 
         if (fromNorth && toNorth) {
-          path.push(new THREE.Vector3(fromPt.x, 4, 505));
-          path.push(new THREE.Vector3(toPt.x, 4, 505));
+          if (fromPt.z > 475 || toPt.z > 475) {
+            path.push(new THREE.Vector3(fromPt.x, 4, 505));
+            path.push(new THREE.Vector3(toPt.x, 4, 505));
+          } else {
+            path.push(new THREE.Vector3(1, 4, fromPt.z));
+            path.push(new THREE.Vector3(1, 4, toPt.z));
+          }
         } else if (!fromNorth && toNorth) {
           path.push(new THREE.Vector3(10, 4, fromPt.z));
           path.push(new THREE.Vector3(10, 4, 450));
@@ -338,17 +342,17 @@
           path.push(new THREE.Vector3(toPt.x, floorY, 51));
         }
       } else if (floorY === 62 || floorY === 119) {
-        // 북쪽 계단 출구(4, Y, 469)에서 바로 북쪽 복도(Z≈502~508, 정보실·실험실·행정실 등)로 직통 연결
-        const fromNorth = fromPt.z > 440;
-        const toNorth = toPt.z > 440;
+        // 북쪽 계단 출구(4, Y, 469)에서 바로 북쪽 복도(Z≈502~508)로 직통 연결
+        const fromNorth = fromPt.z > 420;
+        const toNorth = toPt.z > 420;
 
         if (fromNorth && toNorth) {
-          path.push(new THREE.Vector3(fromPt.x, floorY, 505));
-          path.push(new THREE.Vector3(toPt.x, floorY, 505));
+          path.push(new THREE.Vector3(fromPt.x, floorY, 502));
+          path.push(new THREE.Vector3(toPt.x, floorY, 502));
         } else if (!fromNorth && toNorth) {
           path.push(new THREE.Vector3(10, floorY, fromPt.z));
-          path.push(new THREE.Vector3(10, floorY, 505));
-          path.push(new THREE.Vector3(toPt.x, floorY, 505));
+          path.push(new THREE.Vector3(10, floorY, 502));
+          path.push(new THREE.Vector3(toPt.x, floorY, 502));
         } else if (fromNorth && !toNorth) {
           path.push(new THREE.Vector3(fromPt.x, floorY, 469));
           path.push(new THREE.Vector3(10, floorY, 469));
@@ -379,9 +383,14 @@
         for (let i = startIdx; i < destIdx; i++) {
           const seg = stairSet[i];
           if (i === startIdx) {
-            addFloorHallway(path, currentPt, seg.start, floorLevels[i]);
+            // 현재 계단을 이미 오르고 있는 도중(높이 차이가 6 이상)이 아닐 때만 계단 입구까지 복도 연결
+            if (Math.abs(currentPt.y - floorLevels[i]) < 6) {
+              addFloorHallway(path, currentPt, seg.start, floorLevels[i]);
+              path.push(seg.start.clone());
+            }
+          } else {
+            path.push(seg.start.clone());
           }
-          path.push(seg.start.clone());
           path.push(seg.end.clone());
           currentPt = seg.end.clone();
         }
@@ -389,9 +398,13 @@
         for (let i = startIdx - 1; i >= destIdx; i--) {
           const seg = stairSet[i];
           if (i === startIdx - 1) {
-            addFloorHallway(path, currentPt, seg.end, floorLevels[i + 1]);
+            if (Math.abs(currentPt.y - floorLevels[i + 1]) < 6) {
+              addFloorHallway(path, currentPt, seg.end, floorLevels[i + 1]);
+              path.push(seg.end.clone());
+            }
+          } else {
+            path.push(seg.end.clone());
           }
-          path.push(seg.end.clone());
           path.push(seg.start.clone());
           currentPt = seg.start.clone();
         }
@@ -402,10 +415,14 @@
       return path;
     }
 
-    function getPathLength(points) {
+    // 수평(X, Z) 기준 실제 걷는 거리 계산 함수 (계단참 왕복으로 인한 왜곡 방지)
+    function getWalkCost(points) {
       let total = 0;
       for (let i = 1; i < points.length; i++) {
-        total += points[i].distanceTo(points[i - 1]);
+        const dx = points[i].x - points[i - 1].x;
+        const dz = points[i].z - points[i - 1].z;
+        const dy = Math.abs(points[i].y - points[i - 1].y);
+        total += Math.hypot(dx, dz) + dy * 0.5;
       }
       return total;
     }
@@ -425,11 +442,11 @@
       }
 
       // 북쪽 계단은 Y=4, 62, 119 층(북쪽 라인) 전용 직통 계단이므로
-      // 출발층과 도착층이 모두 북쪽 복도권(Y=4, 62, 119)이고 북쪽 계단 쪽에 가까우면 우선 반영
-      const distCenter = getPathLength(pathViaCenter);
-      const distNorth  = getPathLength(pathViaNorth);
+      // 출발점 또는 도착점이 북쪽(Z > 320)에 있을 경우 실제 이동 거리를 정확히 비교
+      const costCenter = getWalkCost(pathViaCenter);
+      const costNorth  = getWalkCost(pathViaNorth);
 
-      return distNorth < distCenter ? pathViaNorth : pathViaCenter;
+      return costNorth < costCenter ? pathViaNorth : pathViaCenter;
     }
 
     let routeMesh = null;
@@ -455,7 +472,7 @@
       if (cleanPoints.length < 2) return;
 
       const curve = new THREE.CatmullRomCurve3(cleanPoints, false, 'catmullrom', 0.01);
-      const tubeGeometry = new THREE.TubeGeometry(curve, 200, 1.5, 8, false);
+      const tubeGeometry = new THREE.TubeGeometry(curve, 220, 1.4, 8, false);
       const tubeMaterial = new THREE.MeshBasicMaterial({ color: 0x00ffff });
       routeMesh = new THREE.Mesh(tubeGeometry, tubeMaterial);
       scene.add(routeMesh);
@@ -483,23 +500,24 @@
     function updateActiveRoute(force = false) {
       if (!activeDestKey || !locations[activeDestKey]) return;
 
+      // 내 발밑(바닥 바로 위 0.8 높이)에서 시작하도록 좌표 설정
       const myPos = new THREE.Vector3(
-        Math.round(camera.position.x),
-        Math.round(currentGroundY + 2),
-        Math.round(camera.position.z)
+        camera.position.x,
+        currentGroundY + 0.8,
+        camera.position.z
       );
 
-      // 도착 판정 (목적지와 거리 15 이내로 가까워지면 안내 종료)
-      if (activeStartMode === 'current' && myPos.distanceTo(locations[activeDestKey]) < 15) {
+      // 도착 판정 (목적지와 거리 14 이내로 가까워지면 안내 종료)
+      if (activeStartMode === 'current' && myPos.distanceTo(locations[activeDestKey]) < 14) {
         statusBadge.innerText = '🎉 목적지에 도착했습니다!';
         clearVisuals();
         activeDestKey = null;
         return;
       }
 
-      // 실시간 모드에서는 위치가 2 이상 변했을 때만 부드럽게 경로 재계산
+      // 0.25 이상만 이동해도 즉시 발밑에서부터 최단 경로 재계산 및 갱신
       if (activeStartMode === 'current') {
-        if (!force && myPos.distanceTo(lastUpdatePos) < 2) return;
+        if (!force && myPos.distanceTo(lastUpdatePos) < 0.25) return;
         lastUpdatePos.copy(myPos);
         const optimalPoints = buildOptimalPath(myPos, activeDestKey);
         drawRoute(optimalPoints);
@@ -520,9 +538,10 @@
 
       activeStartMode = startType;
       activeDestKey = destKey;
+      lastUpdatePos.set(99999, 99999, 99999);
       statusBadge.style.display = 'block';
       statusBadge.innerText = startType === 'current'
-        ? '🔄 내 위치 기준 실시간 최단 경로 안내 중'
+        ? '🔄 내 발밑 기준 실시간 최단 경로 안내 중'
         : '📍 중앙현관 기준 최단 경로 안내 중';
 
       updateActiveRoute(true);
@@ -699,7 +718,7 @@
           camera.position.y += (targetY - camera.position.y) * 0.2;
         }
 
-        // 이동할 때마다 실시간으로 최단 경로 업데이트
+        // 이동할 때마다 실시간으로 발밑에서부터 최단 경로 업데이트
         if (activeDestKey) {
           updateActiveRoute(false);
         }
