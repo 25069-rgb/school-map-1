@@ -288,13 +288,39 @@
       { fromY: 119, toY: 150, start: new THREE.Vector3(38, 119, 135),end: new THREE.Vector3(37, 150, 78) }
     ];
 
-    // 2) 북쪽 계단: 1층(1,4,450) -> 중간참(-60,33,470) -> 3층(4,62,469) -> 중간참(-60,91,470) -> 5층(4,119,469)
+    // 2) 북쪽 계단:
+    // 1층 입구(1,4,450) -> 중간참(-60,33,470) -> 상단 출구(0,62,467) -> 가로 복도 진입(1,62,450)
     const northStairs = [
-      { fromY: 4,   toY: 34,  start: new THREE.Vector3(1, 4, 450),   end: new THREE.Vector3(-60, 33, 470) },
-      { fromY: 34,  toY: 62,  start: new THREE.Vector3(-60, 33, 470),end: new THREE.Vector3(4, 62, 469) },
-      { fromY: 62,  toY: 91,  start: new THREE.Vector3(4, 62, 469),  end: new THREE.Vector3(-60, 91, 470) },
-      { fromY: 91,  toY: 119, start: new THREE.Vector3(-60, 91, 470),end: new THREE.Vector3(4, 119, 469) },
-      { fromY: 119, toY: 150, start: new THREE.Vector3(4, 119, 469), end: new THREE.Vector3(-60, 150, 470) }
+      {
+        fromY: 4, toY: 34,
+        start: new THREE.Vector3(1, 4, 450),
+        end: new THREE.Vector3(-60, 33, 470),
+        landingExit: null
+      },
+      {
+        fromY: 34, toY: 62,
+        start: new THREE.Vector3(-60, 33, 470),
+        end: new THREE.Vector3(0, 62, 467),
+        landingExit: new THREE.Vector3(1, 62, 450)
+      },
+      {
+        fromY: 62, toY: 91,
+        start: new THREE.Vector3(1, 62, 450),
+        end: new THREE.Vector3(-60, 91, 470),
+        landingExit: null
+      },
+      {
+        fromY: 91, toY: 119,
+        start: new THREE.Vector3(-60, 91, 470),
+        end: new THREE.Vector3(0, 119, 467),
+        landingExit: new THREE.Vector3(1, 119, 450)
+      },
+      {
+        fromY: 119, toY: 150,
+        start: new THREE.Vector3(1, 119, 450),
+        end: new THREE.Vector3(-60, 150, 470),
+        landingExit: null
+      }
     ];
 
     // 특정 층 내부 복도 연결 함수
@@ -342,20 +368,31 @@
           path.push(new THREE.Vector3(toPt.x, floorY, 51));
         }
       } else if (floorY === 62 || floorY === 119) {
-        // 북쪽 계단 출구(4, Y, 469)에서 바로 북쪽 복도(Z≈502~508)로 직통 연결
+        // 북쪽 계단 가로 출구(0, Y, 467 ~ 1, Y, 450)에서 북쪽 복도(Z≈502) 또는 세로 복도로 연결
         const fromNorth = fromPt.z > 420;
         const toNorth = toPt.z > 420;
 
         if (fromNorth && toNorth) {
-          path.push(new THREE.Vector3(fromPt.x, floorY, 502));
-          path.push(new THREE.Vector3(toPt.x, floorY, 502));
+          if (fromPt.z > 475 || toPt.z > 475) {
+            path.push(new THREE.Vector3(fromPt.x, floorY, 502));
+            path.push(new THREE.Vector3(toPt.x, floorY, 502));
+          } else {
+            path.push(new THREE.Vector3(1, floorY, fromPt.z));
+            path.push(new THREE.Vector3(1, floorY, toPt.z));
+          }
         } else if (!fromNorth && toNorth) {
           path.push(new THREE.Vector3(10, floorY, fromPt.z));
-          path.push(new THREE.Vector3(10, floorY, 502));
-          path.push(new THREE.Vector3(toPt.x, floorY, 502));
+          path.push(new THREE.Vector3(10, floorY, 450));
+          if (toPt.z > 475) {
+            path.push(new THREE.Vector3(10, floorY, 502));
+            path.push(new THREE.Vector3(toPt.x, floorY, 502));
+          }
         } else if (fromNorth && !toNorth) {
-          path.push(new THREE.Vector3(fromPt.x, floorY, 469));
-          path.push(new THREE.Vector3(10, floorY, 469));
+          if (fromPt.z > 475) {
+            path.push(new THREE.Vector3(fromPt.x, floorY, 502));
+            path.push(new THREE.Vector3(10, floorY, 502));
+          }
+          path.push(new THREE.Vector3(10, floorY, 450));
           path.push(new THREE.Vector3(10, floorY, toPt.z));
         } else {
           path.push(new THREE.Vector3(15, floorY, fromPt.z));
@@ -364,17 +401,38 @@
       }
     }
 
+    // 현재 사용자가 계단 슬로프 중간을 오르내리는 중인지 판별
+    function isClimbingStairs(pos) {
+      const nearestY = getNearestFloorY(pos.y);
+      // 층 바닥 높이에서 5 이상 벗어나 있으면 계단 위를 걷고 있는 중
+      return Math.abs(pos.y - nearestY) >= 5;
+    }
+
     function generatePathWithStairs(startPos, dest, stairSet) {
-      const startFloorY = getNearestFloorY(startPos.y);
       const destFloorY = dest.y;
-      const startIdx = floorLevels.indexOf(startFloorY);
       const destIdx = floorLevels.indexOf(destFloorY);
+      const climbing = isClimbingStairs(startPos);
+
+      // 계단을 올라가는 중이면 '방금 밟고 올라온 아래층'을 기준으로 다음 계단참부터 연결
+      let startIdx;
+      if (climbing) {
+        startIdx = 0;
+        for (let i = 0; i < floorLevels.length - 1; i++) {
+          if (startPos.y >= floorLevels[i] && startPos.y <= floorLevels[i + 1]) {
+            startIdx = i;
+            break;
+          }
+        }
+      } else {
+        const startFloorY = getNearestFloorY(startPos.y);
+        startIdx = floorLevels.indexOf(startFloorY);
+      }
 
       const path = [startPos.clone()];
       let currentPt = startPos.clone();
 
-      if (startIdx === destIdx) {
-        addFloorHallway(path, currentPt, dest, startFloorY);
+      if (!climbing && startIdx === destIdx) {
+        addFloorHallway(path, currentPt, dest, floorLevels[startIdx]);
         path.push(dest.clone());
         return path;
       }
@@ -383,8 +441,8 @@
         for (let i = startIdx; i < destIdx; i++) {
           const seg = stairSet[i];
           if (i === startIdx) {
-            // 현재 계단을 이미 오르고 있는 도중(높이 차이가 6 이상)이 아닐 때만 계단 입구까지 복도 연결
-            if (Math.abs(currentPt.y - floorLevels[i]) < 6) {
+            // 계단 중간을 이미 올라가고 있다면 계단 입구로 되돌아가지 않고 바로 위 계단참(seg.end)으로 직행
+            if (!climbing) {
               addFloorHallway(path, currentPt, seg.start, floorLevels[i]);
               path.push(seg.start.clone());
             }
@@ -392,17 +450,26 @@
             path.push(seg.start.clone());
           }
           path.push(seg.end.clone());
-          currentPt = seg.end.clone();
+          if (seg.landingExit) {
+            path.push(seg.landingExit.clone());
+            currentPt = seg.landingExit.clone();
+          } else {
+            currentPt = seg.end.clone();
+          }
         }
       } else {
-        for (let i = startIdx - 1; i >= destIdx; i--) {
+        const effectiveStartIdx = climbing ? startIdx + 1 : startIdx;
+        for (let i = effectiveStartIdx - 1; i >= destIdx; i--) {
           const seg = stairSet[i];
-          if (i === startIdx - 1) {
-            if (Math.abs(currentPt.y - floorLevels[i + 1]) < 6) {
-              addFloorHallway(path, currentPt, seg.end, floorLevels[i + 1]);
+          if (i === effectiveStartIdx - 1) {
+            if (!climbing) {
+              const entryPt = seg.landingExit ? seg.landingExit : seg.end;
+              addFloorHallway(path, currentPt, entryPt, floorLevels[i + 1]);
+              if (seg.landingExit) path.push(seg.landingExit.clone());
               path.push(seg.end.clone());
             }
           } else {
+            if (seg.landingExit) path.push(seg.landingExit.clone());
             path.push(seg.end.clone());
           }
           path.push(seg.start.clone());
@@ -415,7 +482,6 @@
       return path;
     }
 
-    // 수평(X, Z) 기준 실제 걷는 거리 계산 함수 (계단참 왕복으로 인한 왜곡 방지)
     function getWalkCost(points) {
       let total = 0;
       for (let i = 1; i < points.length; i++) {
@@ -427,9 +493,16 @@
       return total;
     }
 
-    // 두 계단 중 실제 최단 이동 경로 자동 선택
     function buildOptimalPath(startPos, destKey) {
       const dest = locations[destKey];
+      const climbing = isClimbingStairs(startPos);
+
+      // 계단 위를 걷고 있는 중이라면 현재 밟고 있는 계단(북쪽 vs 중앙)을 그대로 유지
+      if (climbing) {
+        const isNorthZone = startPos.z > 300 || startPos.x < -20;
+        return generatePathWithStairs(startPos, dest, isNorthZone ? northStairs : centerStairs);
+      }
+
       const startFloorY = getNearestFloorY(startPos.y);
       const startIdx = floorLevels.indexOf(startFloorY);
       const destIdx = floorLevels.indexOf(dest.y);
@@ -441,8 +514,6 @@
         return pathViaCenter;
       }
 
-      // 북쪽 계단은 Y=4, 62, 119 층(북쪽 라인) 전용 직통 계단이므로
-      // 출발점 또는 도착점이 북쪽(Z > 320)에 있을 경우 실제 이동 거리를 정확히 비교
       const costCenter = getWalkCost(pathViaCenter);
       const costNorth  = getWalkCost(pathViaNorth);
 
@@ -465,7 +536,7 @@
 
       const cleanPoints = [points[0]];
       for (let i = 1; i < points.length; i++) {
-        if (points[i].distanceTo(cleanPoints[cleanPoints.length - 1]) > 1) {
+        if (points[i].distanceTo(cleanPoints[cleanPoints.length - 1]) > 0.8) {
           cleanPoints.push(points[i]);
         }
       }
@@ -500,14 +571,12 @@
     function updateActiveRoute(force = false) {
       if (!activeDestKey || !locations[activeDestKey]) return;
 
-      // 내 발밑(바닥 바로 위 0.8 높이)에서 시작하도록 좌표 설정
       const myPos = new THREE.Vector3(
         camera.position.x,
         currentGroundY + 0.8,
         camera.position.z
       );
 
-      // 도착 판정 (목적지와 거리 14 이내로 가까워지면 안내 종료)
       if (activeStartMode === 'current' && myPos.distanceTo(locations[activeDestKey]) < 14) {
         statusBadge.innerText = '🎉 목적지에 도착했습니다!';
         clearVisuals();
@@ -515,7 +584,6 @@
         return;
       }
 
-      // 0.25 이상만 이동해도 즉시 발밑에서부터 최단 경로 재계산 및 갱신
       if (activeStartMode === 'current') {
         if (!force && myPos.distanceTo(lastUpdatePos) < 0.25) return;
         lastUpdatePos.copy(myPos);
@@ -718,7 +786,6 @@
           camera.position.y += (targetY - camera.position.y) * 0.2;
         }
 
-        // 이동할 때마다 실시간으로 발밑에서부터 최단 경로 업데이트
         if (activeDestKey) {
           updateActiveRoute(false);
         }
