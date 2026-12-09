@@ -289,7 +289,6 @@
     ];
 
     // 2) 북쪽 계단: 1층(4) <-> 3층(62) <-> 5층(119) 직통 계단
-    // (중간참 Y=33, Y=91은 2층/4층 복도가 없는 꺾임참이므로 절대 복도로 빠지지 않음)
     const northStair1to3 = [
       new THREE.Vector3(1, 4, 450),     // [0] 1층 계단 입구
       new THREE.Vector3(-60, 33, 470),  // [1] 1->3층 중간참
@@ -304,14 +303,14 @@
       new THREE.Vector3(1, 119, 450)    // [3] 5층 복도 합류점
     ];
 
-    // 북쪽 계단통 내부에 있는지 판별 (중간참 Y=33, Y=91 포함)
-    function isInsideNorthStairwell(pos) {
-      const inXZ = pos.x <= 8 && pos.x >= -75 && pos.z >= 440 && pos.z <= 485;
-      if (!inXZ) return false;
-      // 1층(4)~3층(62) 사이 계단 구간 (Y=33 중간참 포함)
-      if (pos.y > 5.5 && pos.y < 60.5) return true;
-      // 3층(62)~5층(119) 사이 계단 구간 (Y=91 중간참 포함)
-      if (pos.y > 63.5 && pos.y < 117.5) return true;
+    // 북쪽 계단 구역(입구 ~ 중간참 ~ 상단출구 전체 포함)에 있는지 판별
+    function isInNorthStairZone(pos) {
+      // 북쪽 계단실 X, Z 범위 (X: -75 ~ 8, Z: 440 ~ 485)
+      if (pos.x > 8 || pos.x < -75 || pos.z < 440 || pos.z > 485) return false;
+      // 1층 바닥 위~3층 바닥 아래(4.3 ~ 61.5) 또는 3층 바닥 위~5층 바닥 아래(62.5 ~ 118.5)
+      if ((pos.y > 4.3 && pos.y < 61.5) || (pos.y > 62.5 && pos.y < 118.5)) return true;
+      // 1층/3층 계단 입구 바로 앞 발판(X <= 3, Z: 445~472)에 들어선 경우에도 즉시 계단으로 인식
+      if (pos.x <= 3 && pos.z >= 445 && pos.z <= 472 && pos.y < 118.5) return true;
       return false;
     }
 
@@ -326,8 +325,8 @@
             path.push(new THREE.Vector3(fromPt.x, 4, 505));
             path.push(new THREE.Vector3(toPt.x, 4, 505));
           } else {
-            path.push(new THREE.Vector3(1, 4, fromPt.z));
-            path.push(new THREE.Vector3(1, 4, toPt.z));
+            path.push(new THREE.Vector3(5, 4, fromPt.z));
+            path.push(new THREE.Vector3(5, 4, toPt.z));
           }
         } else if (!fromNorth && toNorth) {
           path.push(new THREE.Vector3(10, 4, fromPt.z));
@@ -358,8 +357,8 @@
             path.push(new THREE.Vector3(fromPt.x, floorY, 502));
             path.push(new THREE.Vector3(toPt.x, floorY, 502));
           } else {
-            path.push(new THREE.Vector3(1, floorY, fromPt.z));
-            path.push(new THREE.Vector3(1, floorY, toPt.z));
+            path.push(new THREE.Vector3(5, floorY, fromPt.z));
+            path.push(new THREE.Vector3(5, floorY, toPt.z));
           }
         } else if (!fromNorth && toNorth) {
           path.push(new THREE.Vector3(10, floorY, fromPt.z));
@@ -440,7 +439,7 @@
     // 경로 A: 중앙 계단만 이용하는 경로
     function generateCenterOnlyPath(startPos, dest) {
       const path = [startPos.clone()];
-      const climbing = !isInsideNorthStairwell(startPos) && Math.abs(startPos.y - getNearestFloorY(startPos.y)) >= 5;
+      const climbing = !isInNorthStairZone(startPos) && Math.abs(startPos.y - getNearestFloorY(startPos.y)) >= 5;
       buildCenterStairSegment(path, startPos, dest, climbing);
       path.push(dest.clone());
       return path;
@@ -449,42 +448,44 @@
     // 경로 B: 북쪽 계단(1층 <-> 3층 <-> 5층)을 이용하는 경로
     function generateNorthStairPath(startPos, dest) {
       const path = [startPos.clone()];
-      const inNorthWell = isInsideNorthStairwell(startPos);
+      const inNorthWell = isInNorthStairZone(startPos);
       const startFloorY = getNearestFloorY(startPos.y);
 
-      // 현재 사용자가 북쪽 계단통(1~3층 또는 3~5층) 중간에 서 있는 경우 처리
+      // 1) 현재 사용자가 북쪽 계단 구역(입구 발판, 경사면, 중간참 포함)에 들어와 있는 경우
       if (inNorthWell) {
-        // 1~3층 사이 북쪽 계단통에 있는 경우
-        if (startPos.y < 60.5) {
+        // 1~3층 구간(Y < 61.5)에 있는 경우
+        if (startPos.y < 61.5) {
           if (dest.y >= 62) {
             // 3층 이상으로 올라가는 중
             if (startPos.y < 32.5) path.push(northStair1to3[1].clone());
             path.push(northStair1to3[2].clone());
             path.push(northStair1to3[3].clone());
 
-            let cur = northStair1to3[3].clone();
+            const cur = northStair1to3[3].clone();
             if (dest.y === 62) {
               addFloorHallway(path, cur, dest, 62);
             } else if (dest.y === 119) {
-              // 5층 목적지면 3층에서 다시 북쪽 계단을 타고 5층까지 직행
               northStair3to5.forEach(pt => path.push(pt.clone()));
               addFloorHallway(path, northStair3to5[3], dest, 119);
             } else {
-              // 4층(91) 또는 6층(150)은 3층에서 중앙 계단으로 이어짐
               buildCenterStairSegment(path, cur, dest, false);
             }
             path.push(dest.clone());
             return path;
           } else {
-            // 1층으로 내려가는 중
+            // 1층(또는 2층)으로 내려가는 중
             if (startPos.y > 34.5) path.push(northStair1to3[1].clone());
             path.push(northStair1to3[0].clone());
-            addFloorHallway(path, northStair1to3[0], dest, 4);
+            if (dest.y === 4) {
+              addFloorHallway(path, northStair1to3[0], dest, 4);
+            } else {
+              buildCenterStairSegment(path, northStair1to3[0], dest, false);
+            }
             path.push(dest.clone());
             return path;
           }
         }
-        // 3~5층 사이 북쪽 계단통에 있는 경우
+        // 3~5층 구간(Y >= 61.5)에 있는 경우
         else {
           if (dest.y >= 119) {
             // 5층 이상으로 올라가는 중
@@ -522,12 +523,11 @@
         }
       }
 
-      // 복도 바닥에 서 있는 상태에서 북쪽 계단 경로 계산
-      // 1) 올라가는 경우 (1층 -> 3층/5층, 또는 3층 -> 5층)
+      // 2) 일반 복도에서 북쪽 계단으로 접근하는 경우
       if (startFloorY === 4 && dest.y >= 62) {
         addFloorHallway(path, startPos, northStair1to3[0], 4);
         northStair1to3.forEach(pt => path.push(pt.clone()));
-        let cur = northStair1to3[3].clone();
+        const cur = northStair1to3[3].clone();
 
         if (dest.y === 62) {
           addFloorHallway(path, cur, dest, 62);
@@ -555,14 +555,13 @@
         return path;
       }
 
-      // 2) 내려가는 경우 (5층 -> 3층/1층, 또는 3층 -> 1층)
       if (startFloorY === 119 && dest.y <= 62) {
         addFloorHallway(path, startPos, northStair3to5[3], 119);
         path.push(northStair3to5[3].clone());
         path.push(northStair3to5[2].clone());
         path.push(northStair3to5[1].clone());
         path.push(northStair3to5[0].clone());
-        let cur = northStair3to5[0].clone();
+        const cur = northStair3to5[0].clone();
 
         if (dest.y === 62) {
           addFloorHallway(path, cur, dest, 62);
@@ -606,8 +605,8 @@
     function buildOptimalPath(startPos, destKey) {
       const dest = locations[destKey];
 
-      // 북쪽 계단을 오르내리는 중이라면 무조건 북쪽 계단 경로 유지
-      if (isInsideNorthStairwell(startPos)) {
+      // 북쪽 계단 구역 안에 있으면 무조건 북쪽 계단 경로 유지
+      if (isInNorthStairZone(startPos)) {
         return generateNorthStairPath(startPos, dest);
       }
 
@@ -634,15 +633,19 @@
 
     function drawRoute(points) {
       clearVisuals();
-      if (points.length < 2) return;
+      if (!points || points.length < 2) return;
 
       const cleanPoints = [points[0]];
       for (let i = 1; i < points.length; i++) {
-        if (points[i].distanceTo(cleanPoints[cleanPoints.length - 1]) > 0.8) {
+        if (points[i].distanceTo(cleanPoints[cleanPoints.length - 1]) > 0.3) {
           cleanPoints.push(points[i]);
         }
       }
-      if (cleanPoints.length < 2) return;
+      // 점 개수가 부족하면 시작점과 최종 목적지를 강제로 연결해 선이 사라지지 않게 보호
+      if (cleanPoints.length < 2) {
+        cleanPoints.push(points[points.length - 1].clone());
+      }
+      if (cleanPoints[0].distanceTo(cleanPoints[cleanPoints.length - 1]) < 0.2) return;
 
       const curve = new THREE.CatmullRomCurve3(cleanPoints, false, 'catmullrom', 0.01);
       const tubeGeometry = new THREE.TubeGeometry(curve, 220, 1.4, 8, false);
