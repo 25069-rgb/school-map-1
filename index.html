@@ -196,7 +196,7 @@
     dirLight.position.set(100, 200, 100);
     scene.add(dirLight);
 
-    // 3. 학교 모델 불러오기
+    // 3. 학교 모델 불러오기 (원래 모델 색상·재질 유지)
     let schoolModel = null;
     const dracoLoader = new DRACOLoader();
     dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
@@ -205,14 +205,6 @@
 
     loader.load('./school.glb', (gltf) => {
       schoolModel = gltf.scene;
-      const whiteMaterial = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.8,
-        metalness: 0.1
-      });
-      schoolModel.traverse((child) => {
-        if (child.isMesh) child.material = whiteMaterial;
-      });
       scene.add(schoolModel);
     });
 
@@ -305,11 +297,8 @@
 
     // 북쪽 계단 구역(입구 ~ 중간참 ~ 상단출구 전체 포함)에 있는지 판별
     function isInNorthStairZone(pos) {
-      // 북쪽 계단실 X, Z 범위 (X: -75 ~ 8, Z: 440 ~ 485)
       if (pos.x > 8 || pos.x < -75 || pos.z < 440 || pos.z > 485) return false;
-      // 1층 바닥 위~3층 바닥 아래(4.3 ~ 61.5) 또는 3층 바닥 위~5층 바닥 아래(62.5 ~ 118.5)
       if ((pos.y > 4.3 && pos.y < 61.5) || (pos.y > 62.5 && pos.y < 118.5)) return true;
-      // 1층/3층 계단 입구 바로 앞 발판(X <= 3, Z: 445~472)에 들어선 경우에도 즉시 계단으로 인식
       if (pos.x <= 3 && pos.z >= 445 && pos.z <= 472 && pos.y < 118.5) return true;
       return false;
     }
@@ -451,12 +440,9 @@
       const inNorthWell = isInNorthStairZone(startPos);
       const startFloorY = getNearestFloorY(startPos.y);
 
-      // 1) 현재 사용자가 북쪽 계단 구역(입구 발판, 경사면, 중간참 포함)에 들어와 있는 경우
       if (inNorthWell) {
-        // 1~3층 구간(Y < 61.5)에 있는 경우
         if (startPos.y < 61.5) {
           if (dest.y >= 62) {
-            // 3층 이상으로 올라가는 중
             if (startPos.y < 32.5) path.push(northStair1to3[1].clone());
             path.push(northStair1to3[2].clone());
             path.push(northStair1to3[3].clone());
@@ -473,7 +459,6 @@
             path.push(dest.clone());
             return path;
           } else {
-            // 1층(또는 2층)으로 내려가는 중
             if (startPos.y > 34.5) path.push(northStair1to3[1].clone());
             path.push(northStair1to3[0].clone());
             if (dest.y === 4) {
@@ -484,11 +469,8 @@
             path.push(dest.clone());
             return path;
           }
-        }
-        // 3~5층 구간(Y >= 61.5)에 있는 경우
-        else {
+        } else {
           if (dest.y >= 119) {
-            // 5층 이상으로 올라가는 중
             if (startPos.y < 90.5) path.push(northStair3to5[1].clone());
             path.push(northStair3to5[2].clone());
             path.push(northStair3to5[3].clone());
@@ -502,7 +484,6 @@
             path.push(dest.clone());
             return path;
           } else {
-            // 3층 이하로 내려가는 중
             if (startPos.y > 92.5) path.push(northStair3to5[1].clone());
             path.push(northStair3to5[0].clone());
 
@@ -523,7 +504,6 @@
         }
       }
 
-      // 2) 일반 복도에서 북쪽 계단으로 접근하는 경우
       if (startFloorY === 4 && dest.y >= 62) {
         addFloorHallway(path, startPos, northStair1to3[0], 4);
         northStair1to3.forEach(pt => path.push(pt.clone()));
@@ -605,7 +585,6 @@
     function buildOptimalPath(startPos, destKey) {
       const dest = locations[destKey];
 
-      // 북쪽 계단 구역 안에 있으면 무조건 북쪽 계단 경로 유지
       if (isInNorthStairZone(startPos)) {
         return generateNorthStairPath(startPos, dest);
       }
@@ -641,7 +620,6 @@
           cleanPoints.push(points[i]);
         }
       }
-      // 점 개수가 부족하면 시작점과 최종 목적지를 강제로 연결해 선이 사라지지 않게 보호
       if (cleanPoints.length < 2) {
         cleanPoints.push(points[points.length - 1].clone());
       }
