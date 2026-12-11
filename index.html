@@ -204,10 +204,30 @@
     loader.setDRACOLoader(dracoLoader);
 
     loader.load('./school.glb', (gltf) => {
-      schoolModel = gltf.scene;
-      scene.add(schoolModel);
-    });
+  schoolModel = gltf.scene;
 
+  schoolModel.traverse((child) => {
+    if (child.isMesh && child.material) {
+      // 1. 겹친 면이 지저분하게 섞이는 현상(Z-fighting) 강제 완화
+      child.material.polygonOffset = true;
+      child.material.polygonOffsetFactor = 1;
+      child.material.polygonOffsetUnits = 1;
+
+      // 2. 팅커캐드 그룹화 시 꼬인 금속성/반사값 초기화
+      child.material.metalness = 0.0;
+      child.material.roughness = 0.7;
+
+      // 3. 버텍스 컬러가 있을 경우 색 공간을 정확히 sRGB로 보정
+      if (child.geometry && child.geometry.attributes.color) {
+        child.material.vertexColors = true;
+      }
+
+      child.material.needsUpdate = true;
+    }
+  });
+
+  scene.add(schoolModel);
+});
     // 4. 전체 45개 장소 좌표 데이터
     const locations = {
       // Y = 4
