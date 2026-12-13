@@ -196,7 +196,7 @@
     dirLight.position.set(100, 200, 100);
     scene.add(dirLight);
 
-    // 3. 학교 모델 불러오기 (원래 모델 색상·재질 유지)
+    // 3. 학교 모델 불러오기 (전체 흰색 + 검은색 윤곽선 적용)
     let schoolModel = null;
     const dracoLoader = new DRACOLoader();
     dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
@@ -204,30 +204,37 @@
     loader.setDRACOLoader(dracoLoader);
 
     loader.load('./school.glb', (gltf) => {
-  schoolModel = gltf.scene;
+      schoolModel = gltf.scene;
 
-  schoolModel.traverse((child) => {
-    if (child.isMesh && child.material) {
-      // 1. 겹친 면이 지저분하게 섞이는 현상(Z-fighting) 강제 완화
-      child.material.polygonOffset = true;
-      child.material.polygonOffsetFactor = 1;
-      child.material.polygonOffsetUnits = 1;
+      const whiteMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.85,
+        metalness: 0.05,
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1
+      });
 
-      // 2. 팅커캐드 그룹화 시 꼬인 금속성/반사값 초기화
-      child.material.metalness = 0.0;
-      child.material.roughness = 0.7;
+      const edgeMaterial = new THREE.LineBasicMaterial({
+        color: 0x222222,
+        transparent: true,
+        opacity: 0.75
+      });
 
-      // 3. 버텍스 컬러가 있을 경우 색 공간을 정확히 sRGB로 보정
-      if (child.geometry && child.geometry.attributes.color) {
-        child.material.vertexColors = true;
-      }
+      schoolModel.traverse((child) => {
+        if (child.isMesh) {
+          child.material = whiteMaterial;
 
-      child.material.needsUpdate = true;
-    }
-  });
+          // 각도가 25도 이상 꺾이는 벽·계단 모서리에만 윤곽선 추가
+          const edgesGeo = new THREE.EdgesGeometry(child.geometry, 25);
+          const edgesLine = new THREE.LineSegments(edgesGeo, edgeMaterial);
+          child.add(edgesLine);
+        }
+      });
 
-  scene.add(schoolModel);
-});
+      scene.add(schoolModel);
+    });
+
     // 4. 전체 45개 장소 좌표 데이터
     const locations = {
       // Y = 4
