@@ -225,7 +225,6 @@
         if (child.isMesh) {
           child.material = whiteMaterial;
 
-          // 각도가 25도 이상 꺾이는 벽·계단 모서리에만 윤곽선 추가
           const edgesGeo = new THREE.EdgesGeometry(child.geometry, 25);
           const edgesLine = new THREE.LineSegments(edgesGeo, edgeMaterial);
           child.add(edgesLine);
@@ -835,17 +834,27 @@
     renderer.domElement.addEventListener('touchend', endLookTouch);
     renderer.domElement.addEventListener('touchcancel', endLookTouch);
 
-    // 6. 바닥(계단) 및 벽 충돌 감지
+    // 6. 바닥(계단) 및 벽 충돌 감지 (영상활용 교육관 출입구 투명벽 통과 허용)
     const raycaster = new THREE.Raycaster();
     const downDirection = new THREE.Vector3(0, -1, 0);
     const eyeHeight = 12.5;
     const moveSpeed = 2.2;
     const wallDistance = 8;
 
+    function isVideoEduDoorway(pos) {
+      return pos.y >= 0 && pos.y <= 25 &&
+             pos.x >= 20 && pos.x <= 105 &&
+             pos.z >= 225 && pos.z <= 260;
+    }
+
     function canMove(directionVector) {
       if (!schoolModel) return true;
       const origin = camera.position.clone();
       origin.y -= eyeHeight * 0.3;
+
+      // 영상활용 교육관 출입구 구역의 투명문 통과 허용
+      if (isVideoEduDoorway(origin)) return true;
+
       raycaster.set(origin, directionVector.normalize());
       const hits = raycaster.intersectObject(schoolModel, true);
       if (hits.length > 0 && hits[0].distance < wallDistance) return false;
